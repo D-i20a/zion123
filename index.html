@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>资源分配统计</title>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background-color: #f0f7ff;
+        }
+        .circle {
+            border-radius: 50%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            text-align: center;
+            word-break: break-word;
+        }
+        .circle:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+        }
+        .upload-area {
+            border: 2px dashed #3b82f6;
+            border-radius: 10px;
+            transition: all 0.3s ease;
+        }
+        .upload-area:hover {
+            border-color: #2563eb;
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+        /* 项目阶段颜色 */
+        .stage-bidding { background-color: #ec4899; } /* 投标阶段-粉红色 */
+        .stage-deepening { background-color: #3b82f6; } /* 深化阶段-蓝色 */
+        .stage-concept { background-color: #f97316; } /* 前期概念-橙色 */
+        .stage-completed { background-color: #10b981; } /* 完工-绿色 */
+        .stage-stopped { background-color: #9ca3af; } /* 丢标/暂停-灰色 */
+        .stage-default { background-color: #8b5cf6; } /* 默认-紫色 */
+        
+        /* 图例样式 */
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-right: 16px;
+            margin-bottom: 8px;
+        }
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            margin-right: 6px;
+        }
+        
+        /* 频率分析样式 */
+        .frequency-bar {
+            background: linear-gradient(90deg, #3b82f6, #1d4ed8);
+            border-radius: 4px;
+            transition: all 0.3s ease;
+        }
+        .frequency-item:hover .frequency-bar {
+            background: linear-gradient(90deg, #2563eb, #1e40af);
+        }
+        .frequency-rank {
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">资源分配统计</h1>
+            <p class="text-gray-600">上传Excel表格，查看项目资源分配情况</p>
+        </header>
+
+        <div class="bg-white rounded-xl shadow-lg p-6 mb-10">
+            <div id="upload-container" class="upload-area p-8 flex flex-col items-center justify-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 text-blue-500 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+                <h2 class="text-xl font-semibold text-gray-700 mb-2">拖放或点击上传Excel文件</h2>
+                <p class="text-gray-500 mb-4 text-center">支持.xlsx格式</p>
+                <input type="file" id="file-input" accept=".xlsx" class="hidden">
+                <button id="upload-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-6 rounded-lg transition duration-300">
+                    选择文件
+                </button>
+            </div>
+        </div>
+
+        <div id="loading" class="hidden flex justify-center my-8">
+            <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+        </div>
+
+        <div id="result-container" class="hidden">
+            <div class="bg-white rounded-xl shadow-lg p-6 mb-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-semibold text-gray-800">统计结果</h2>
+                    <button id="export-excel-btn" class="bg-green-500 hover:bg-green-600 text-white font-medium py-2 px-4 rounded-lg transition duration-300 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        导出Excel
+                    </button>
+                </div>
+                <div class="flex justify-between items-center mb-4">
+                    <p id="total-projects" class="text-gray-600">共 <span class="font-semibold">0</span> 个项目</p>
+                    <p id="total-people" class="text-gray-600">总参与人数: <span class="font-semibold">0</span> 人</p>
+                </div>
+                <div id="data-preview" class="mt-4 overflow-x-auto">
+                    <p class="text-sm text-gray-500 mb-2">数据预览（前5行）:</p>
+                    <table class="min-w-full border border-gray-200">
+                        <thead id="preview-header" class="bg-gray-50"></thead>
+                        <tbody id="preview-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="visualization" class="bg-white rounded-xl shadow-lg p-6 mb-6">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">项目人员分配可视化</h3>
+                
+                <!-- 图例 -->
+                <div class="flex flex-wrap mb-6 p-3 bg-gray-50 rounded-lg">
+                    <div class="legend-item">
+                        <div class="legend-color stage-bidding"></div>
+                        <span class="text-sm">投标阶段</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color stage-deepening"></div>
+                        <span class="text-sm">深化阶段</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color stage-concept"></div>
+                        <span class="text-sm">前期概念</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color stage-completed"></div>
+                        <span class="text-sm">完工</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color stage-stopped"></div>
+                        <span class="text-sm">丢标/暂停</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color stage-default"></div>
+                        <span class="text-sm">未知阶段</span>
+                    </div>
+                </div>
+                
+                <div id="circles-container" class="flex flex-wrap justify-center gap-6 py-4"></div>
+            </div>
+
+            <!-- 项目管理编辑 -->
+            <div id="project-management" class="bg-white rounded-xl shadow-lg p-6 mb-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-lg font-semibold text-gray-800">项目管理</h3>
+                    <button id="add-project-btn" class="bg-green-500 hover:bg-green-600 text-white font-medium py-2 px-4 rounded-lg transition duration-300">
+                        + 添加项目
+                    </button>
+                </div>
+                <div class="mb-4">
+                    <p class="text-sm text-gray-600">点击项目可编辑信息，修改后会自动更新可视化图表</p>
+                </div>
+                <div id="project-list" class="space-y-3"></div>
+            </div>
+
+            <!-- 人员参与频率分析 -->
+            <div id="frequency-analysis" class="bg-white rounded-xl shadow-lg p-6">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">人员参与频率分析</h3>
+                <div class="mb-4">
+                    <p class="text-sm text-gray-600">按参与项目数量排序，显示每个人员的项目参与情况</p>
+                </div>
+                <div id="frequency-container" class="space-y-3"></div>
+            </div>
+        </div>
+
+        <!-- 项目详情弹窗 -->
+        <div id="project-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+            <div class="bg-white rounded-xl p-6 max-w-lg w-full mx-4">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-xl font-bold text-gray-800" id="modal-title">项目详情</h3>
+                    <button id="close-modal" class="text-gray-500 hover:text-gray-700">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div id="modal-content" class="text-gray-600"></div>
+                <div class="mt-6 text-right">
+                    <button id="modal-close-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-6 rounded-lg transition duration-300">
+                        关闭
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 项目编辑弹窗 -->
+        <div id="edit-project-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+            <div class="bg-white rounded-xl p-6 max-w-md w-full mx-4">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-xl font-bold text-gray-800" id="edit-modal-title">编辑项目</h3>
+                    <button id="close-edit-modal" class="text-gray-500 hover:text-gray-700">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <form id="edit-project-form" class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">项目名称</label>
+                        <input type="text" id="edit-project-name" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" required>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">项目阶段</label>
+                        <select id="edit-project-stage" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="">请选择阶段</option>
+                            <option value="投标阶段">投标阶段</option>
+                            <option value="深化阶段">深化阶段</option>
+                            <option value="前期概念">前期概念</option>
+                            <option value="完工">完工</option>
+                            <option value="丢标/暂停">丢标/暂停</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">参与人员</label>
+                        <textarea id="edit-project-people" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" rows="3" placeholder="请输入人员姓名，用逗号分隔"></textarea>
+                        <p class="text-xs text-gray-500 mt-1">多个人员请用逗号分隔，如：张三,李四,王五</p>
+                    </div>
+                    <div class="flex justify-between pt-4">
+                        <button type="button" id="delete-project-btn" class="bg-red-500 hover:bg-red-600 text-white font-medium py-2 px-4 rounded-lg transition duration-300">
+                            删除项目
+                        </button>
+                        <div class="space-x-2">
+                            <button type="button" id="cancel-edit-btn" class="bg-gray-500 hover:bg-gray-600 text-white font-medium py-2 px-4 rounded-lg transition duration-300">
+                                取消
+                            </button>
+                            <button type="submit" class="bg-blue-500 hover:bg-blue-600 text-white font-medium py-2 px-4 rounded-lg transition duration-300">
+                                保存
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const fileInput = document.getElementById('file-input');
+            const uploadBtn = document.getElementById('upload-btn');
+            const uploadContainer = document.getElementById('upload-container');
+            const resultContainer = document.getElementById('result-container');
+            const circlesContainer = document.getElementById('circles-container');
+            const totalProjects = document.getElementById('total-projects');
+            const totalPeople = document.getElementById('total-people');
+            const loading = document.getElementById('loading');
+            const projectModal = document.getElementById('project-modal');
+            const modalTitle = document.getElementById('modal-title');
+            const modalContent = document.getElementById('modal-content');
+            const closeModal = document.getElementById('close-modal');
+            const modalCloseBtn = document.getElementById('modal-close-btn');
+            const previewHeader = document.getElementById('preview-header');
+            const previewBody = document.getElementById('preview-body');
+            const frequencyContainer = document.getElementById('frequency-container');
+            const projectList = document.getElementById('project-list');
+            const addProjectBtn = document.getElementById('add-project-btn');
+            const editProjectModal = document.getElementById('edit-project-modal');
+            const editModalTitle = document.getElementById('edit-modal-title');
+            const closeEditModal = document.getElementById('close-edit-modal');
+            const editProjectForm = document.getElementById('edit-project-form');
+            const editProjectName = document.getElementById('edit-project-name');
+            const editProjectStage = document.getElementById('edit-project-stage');
+            const editProjectPeople = document.getElementById('edit-project-people');
+            const deleteProjectBtn = document.getElementById('delete-project-btn');
+            const cancelEditBtn = document.getElementById('cancel-edit-btn');
+            const exportExcelBtn = document.getElementById('export-excel-btn');
+
+            // 存储当前项目数据
+            let currentProjects = [];
+            let editingProjectIndex = -1;
+
+            // 项目阶段颜色映射
+            const stageColorMap = {
+                '投标阶段': 'stage-bidding',
+                '深化阶段': 'stage-deepening',
+                '前期概念': 'stage-concept',
+                '完工': 'stage-completed',
+                '丢标': 'stage-stopped',
+                '暂停': 'stage-stopped',
+                '丢标/暂停': 'stage-stopped',
+                'default': 'stage-default'
+            };
+
+            // 上传按钮点击事件
+            uploadBtn.addEventListener('click', function() {
+                fileInput.click();
+            });
+
+            // 文件拖放事件
+            uploadContainer.addEventListener('dragover', function(e) {
+                e.preventDefault();
+                uploadContainer.classList.add('bg-blue-50');
+            });
+
+            uploadContainer.addEventListener('dragleave', function() {
+                uploadContainer.classList.remove('bg-blue-50');
+            });
+
+            uploadContainer.addEventListener('drop', function(e) {
+                e.preventDefault();
+                uploadContainer.classList.remove('bg-blue-50');
+                
+                if (e.dataTransfer.files.length) {
+                    fileInput.files = e.dataTransfer.files;
+                    handleFile(e.dataTransfer.files[0]);
+                }
+            });
+
+            // 文件选择事件
+            fileInput.addEventListener('change', function(e) {
+                if (fileInput.files.length) {
+                    handleFile(fileInput.files[0]);
+                }
+            });
+
+            // 关闭弹窗
+            closeModal.addEventListener('click', function() {
+                projectModal.classList.add('hidden');
+            });
+
+            modalCloseBtn.addEventListener('click', function() {
+                projectModal.classList.add('hidden');
+            });
+
+            // 点击弹窗外部关闭
+            projectModal.addEventListener('click', function(e) {
+                if (e.target === projectModal) {
+                    projectModal.classList.add('hidden');
+                }
+            });
+
+            // 编辑弹窗事件监听
+            addProjectBtn.addEventListener('click', function() {
+                openEditModal();
+            });
+
+            closeEditModal.addEventListener('click', function() {
+                editProjectModal.classList.add('hidden');
+            });
+
+            cancelEditBtn.addEventListener('click', function() {
+                editProjectModal.classList.add('hidden');
+            });
+
+            editProjectModal.addEventListener('click', function(e) {
+                if (e.target === editProjectModal) {
+                    editProjectModal.classList.add('hidden');
+                }
+            });
+
+            // 项目编辑表单提交
+            editProjectForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+                saveProject();
+            });
+
+            // 删除项目
+            deleteProjectBtn.addEventListener('click', function() {
+                if (confirm('确定要删除这个项目吗？')) {
+                    deleteProject();
+                }
+            });
+
+            // 导出Excel
+            exportExcelBtn.addEventListener('click', function() {
+                exportToExcel();
+            });
+
+            // 处理上传的文件
+            function handleFile(file) {
+                if (!file.name.endsWith('.xlsx') && !file.name.endsWith('.xls')) {
+                    alert('请上传.xlsx或.xls格式的Excel文件');
+                    return;
+                }
+
+                loading.classList.remove('hidden');
+                resultContainer.classList.add('hidden');
+
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                        
+                        if (jsonData.length < 2) {
+                            throw new Error('Excel文件内容不足，至少需要标题行和一行数据');
+                        }
+                        
+                        // 显示数据预览
+                        showDataPreview(jsonData);
+                        
+                        // 处理数据
+                        processData(jsonData);
+                    } catch (error) {
+                        console.error('文件处理失败:', error);
+                        alert('文件处理失败: ' + error.message);
+                        loading.classList.add('hidden');
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            }
+
+            // 显示数据预览
+            function showDataPreview(data) {
+                if (!data || data.length === 0) return;
+                
+                const headers = data[0];
+                const rows = data.slice(1, Math.min(6, data.length)); // 最多显示5行数据
+                
+                // 生成表头
+                let headerHTML = '<tr>';
+                headers.forEach(header => {
+                    headerHTML += `<th class="px-4 py-2 border-b text-left text-xs font-medium text-gray-500 uppercase tracking-wider">${header}</th>`;
+                });
+                headerHTML += '</tr>';
+                previewHeader.innerHTML = headerHTML;
+                
+                // 生成表体
+                let bodyHTML = '';
+                rows.forEach(row => {
+                    bodyHTML += '<tr>';
+                    for (let i = 0; i < headers.length; i++) {
+                        const cellValue = i < row.length ? row[i] : '';
+                        bodyHTML += `<td class="px-4 py-2 border-b text-sm text-gray-500">${cellValue}</td>`;
+                    }
+                    bodyHTML += '</tr>';
+                });
+                previewBody.innerHTML = bodyHTML;
+            }
+
+            // 处理数据并生成可视化
+            function processData(data) {
+                if (!data || data.length < 2) {
+                    alert('数据格式不正确或为空');
+                    loading.classList.add('hidden');
+                    return;
+                }
+                
+                const headers = data[0];
+                const rows = data.slice(1);
+                
+                // 查找项目名称、人员和阶段列的索引
+                let projectNameIndex = -1;
+                let peopleCountIndex = -1;
+                let peopleListIndex = -1;
+                let projectStageIndex = -1;
+                
+                headers.forEach((header, index) => {
+                    if (!header) return;
+                    
+                    const headerStr = String(header).toLowerCase();
+                    if (headerStr.includes('项目') && headerStr.includes('名称') || 
+                        headerStr === '项目' || headerStr === '名称') {
+                        projectNameIndex = index;
+                    } else if (headerStr.includes('人数') || headerStr.includes('数量')) {
+                        peopleCountIndex = index;
+                    } else if (headerStr.includes('人员') || headerStr.includes('参与者') || headerStr.includes('成员')) {
+                        peopleListIndex = index;
+                    } else if (headerStr.includes('阶段') || headerStr.includes('状态') || headerStr.includes('进度')) {
+                        projectStageIndex = index;
+                    }
+                });
+                
+                // 如果没找到项目名称列，使用第一列
+                if (projectNameIndex === -1) projectNameIndex = 0;
+                
+                // 处理数据
+                const projects = [];
+                let totalPeopleCount = 0;
+                
+                rows.forEach(row => {
+                    if (!row[projectNameIndex]) return; // 跳过没有项目名称的行
+                    
+                    const projectName = row[projectNameIndex];
+                    let peopleCount = 0;
+                    let peopleList = [];
+                    let projectStage = projectStageIndex !== -1 ? row[projectStageIndex] : null;
+                    
+                    // 优先使用人数列
+                    if (peopleCountIndex !== -1 && row[peopleCountIndex] !== undefined) {
+                        peopleCount = parseInt(row[peopleCountIndex]) || 0;
+                    }
+                    
+                    // 如果有人员列且人数未确定，则从人员列计算
+                    if (peopleListIndex !== -1 && row[peopleListIndex] !== undefined && (!peopleCount || peopleCount === 0)) {
+                        const peopleStr = String(row[peopleListIndex]);
+                        peopleList = peopleStr.split(/[,，、;；\s]+/).filter(p => p.trim());
+                        peopleCount = peopleList.length;
+                    }
+                    
+                    // 如果还是没有人数，尝试从其他列找出可能的人员列表
+                    if (peopleCount === 0) {
+                        for (let i = 0; i < row.length; i++) {
+                            if (i !== projectNameIndex && i !== projectStageIndex && row[i] !== undefined) {
+                                const cellValue = String(row[i]);
+                                if (cellValue.includes(',') || cellValue.includes('，') || cellValue.includes('、')) {
+                                    peopleList = cellValue.split(/[,，、;；\s]+/).filter(p => p.trim());
+                                    peopleCount = peopleList.length;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    
+                    // 如果还是没有找到人数，默认为1
+                    if (peopleCount === 0) {
+                        peopleCount = 1;
+                    }
+                    
+                    projects.push({
+                        name: projectName,
+                        peopleCount: peopleCount,
+                        peopleList: peopleList,
+                        stage: projectStage,
+                        originalData: row.reduce((obj, val, idx) => {
+                            obj[headers[idx] || `列${idx+1}`] = val;
+                            return obj;
+                        }, {})
+                    });
+                    
+                    totalPeopleCount += peopleCount;
+                });
+                
+                // 按人数排序（从高到低）
+                projects.sort((a, b) => b.peopleCount - a.peopleCount);
+                
+                // 存储项目数据
+                currentProjects = projects;
+                
+                // 更新统计信息
+                totalProjects.innerHTML = `共 <span class="font-semibold">${projects.length}</span> 个项目`;
+                totalPeople.innerHTML = `总参与人数: <span class="font-semibold">${totalPeopleCount}</span> 人`;
+                
+                // 清空容器
+                circlesContainer.innerHTML = '';
+                
+                // 计算圆形大小
+                const maxPeople = projects.length > 0 ? projects[0].peopleCount : 0;
+                const minSize = 80; // 最小圆形尺寸
+                const maxSize = 220; // 最大圆形尺寸
+                
+                // 生成圆形
+                projects.forEach((project, index) => {
+                    const size = minSize + (project.peopleCount / maxPeople) * (maxSize - minSize);
+                    
+                    // 根据项目阶段确定颜色
+                    let stageClass = 'stage-default';
+                    if (project.stage) {
+                        const stage = String(project.stage).trim();
+                        // 检查阶段是否直接匹配
+                        if (stageColorMap[stage]) {
+                            stageClass = stageColorMap[stage];
+                        } else {
+                            // 检查阶段是否包含关键词
+                            for (const key in stageColorMap) {
+                                if (stage.includes(key)) {
+                                    stageClass = stageColorMap[key];
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    
+                    const circle = document.createElement('div');
+                    circle.className = `circle ${stageClass}`;
+                    circle.style.width = `${size}px`;
+                    circle.style.height = `${size}px`;
+                    
+                    const nameElem = document.createElement('div');
+                    nameElem.className = 'font-bold text-center px-2';
+                    nameElem.style.fontSize = size > 150 ? '1rem' : '0.875rem';
+                    nameElem.textContent = project.name;
+                    
+                    const countElem = document.createElement('div');
+                    countElem.className = 'mt-1';
+                    countElem.textContent = `${project.peopleCount} 人`;
+                    
+                    if (project.stage) {
+                        const stageElem = document.createElement('div');
+                        stageElem.className = 'mt-1 text-xs opacity-90';
+                        stageElem.textContent = project.stage;
+                        circle.appendChild(stageElem);
+                    }
+                    
+                    circle.appendChild(nameElem);
+                    circle.appendChild(countElem);
+                    
+                    // 点击显示详情
+                    circle.addEventListener('click', function() {
+                        showProjectDetails(project);
+                    });
+                    
+                    circlesContainer.appendChild(circle);
+                });
+                
+                // 更新所有可视化
+                updateAllVisualizations();
+                
+                loading.classList.add('hidden');
+                resultContainer.classList.remove('hidden');
+                
+                console.log('处理完成的项目数据:', projects);
+            }
+
+            // 生成人员频率分析
+            function generateFrequencyAnalysis(projects) {
+                const personFrequency = {};
+                
+                // 统计每个人员参与的项目
+                projects.forEach(project => {
+                    if (project.peopleList && project.peopleList.length > 0) {
+                        project.peopleList.forEach(person => {
+                            const personName = person.trim();
+                            if (personName) {
+                                if (!personFrequency[personName]) {
+                                    personFrequency[personName] = {
+                                        count: 0,
+                                        projects: []
+                                    };
+                                }
+                                personFrequency[personName].count++;
+                                personFrequency[personName].projects.push({
+                                    name: project.name,
+                                    stage: project.stage
+                                });
+                            }
+                        });
+                    }
+                });
+                
+                // 转换为数组并按频率排序
+                const sortedPersons = Object.entries(personFrequency)
+                    .map(([name, data]) => ({
+                        name: name,
+                        count: data.count,
+                        projects: data.projects
+                    }))
+                    .sort((a, b) => b.count - a.count);
+                
+                // 清空容器
+                frequencyContainer.innerHTML = '';
+                
+                if (sortedPersons.length === 0) {
+                    frequencyContainer.innerHTML = '<p class="text-gray-500 text-center py-8">暂无人员数据</p>';
+                    return;
+                }
+                
+                // 计算最大频率用于条形图比例
+                const maxCount = sortedPersons[0].count;
+                
+                // 生成频率分析列表
+                sortedPersons.forEach((person, index) => {
+                    const percentage = (person.count / maxCount) * 100;
+                    
+                    const itemDiv = document.createElement('div');
+                    itemDiv.className = 'frequency-item bg-gray-50 rounded-lg p-4 hover:bg-gray-100 transition-colors cursor-pointer';
+                    
+                    itemDiv.innerHTML = `
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center">
+                                <div class="frequency-rank">${index + 1}</div>
+                                <span class="ml-3 font-semibold text-gray-800">${person.name}</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-lg font-bold text-blue-600">${person.count}</span>
+                                <span class="text-sm text-gray-500 ml-1">个项目</span>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <div class="bg-gray-200 rounded-full h-2">
+                                <div class="frequency-bar h-2 rounded-full" style="width: ${percentage}%"></div>
+                            </div>
+                        </div>
+                        <div class="text-sm text-gray-600">
+                            <span class="font-medium">参与项目:</span>
+                            <div class="mt-1 flex flex-wrap gap-1">
+                                ${person.projects.map(project => 
+                                    `<span class="inline-block bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs">
+                                        ${project.name}${project.stage ? ` (${project.stage})` : ''}
+                                    </span>`
+                                ).join('')}
+                            </div>
+                        </div>
+                    `;
+                    
+                    // 点击显示详细信息
+                    itemDiv.addEventListener('click', function() {
+                        showPersonDetails(person);
+                    });
+                    
+                    frequencyContainer.appendChild(itemDiv);
+                });
+            }
+            
+            // 显示人员详细信息
+            function showPersonDetails(person) {
+                modalTitle.textContent = `${person.name} - 参与详情`;
+                
+                let content = `<p class="font-semibold mb-4">总参与项目数: ${person.count} 个</p>`;
+                
+                content += '<div class="space-y-2">';
+                person.projects.forEach((project, index) => {
+                    content += `
+                        <div class="flex items-center justify-between p-2 bg-gray-50 rounded">
+                            <span class="font-medium">${index + 1}. ${project.name}</span>
+                            ${project.stage ? `<span class="text-sm text-gray-600 bg-gray-200 px-2 py-1 rounded">${project.stage}</span>` : ''}
+                        </div>
+                    `;
+                });
+                content += '</div>';
+                
+                modalContent.innerHTML = content;
+                projectModal.classList.remove('hidden');
+            }
+
+            // 更新所有可视化
+            function updateAllVisualizations() {
+                updateCircleVisualization();
+                generateProjectList();
+                generateFrequencyAnalysis(currentProjects);
+            }
+
+            // 更新圆形可视化
+            function updateCircleVisualization() {
+                // 清空容器
+                circlesContainer.innerHTML = '';
+                
+                if (currentProjects.length === 0) {
+                    circlesContainer.innerHTML = '<p class="text-gray-500 text-center py-8">暂无项目数据</p>';
+                    return;
+                }
+                
+                // 计算圆形大小
+                const maxPeople = currentProjects.length > 0 ? Math.max(...currentProjects.map(p => p.peopleCount)) : 0;
+                const minSize = 80; // 最小圆形尺寸
+                const maxSize = 220; // 最大圆形尺寸
+                
+                // 生成圆形
+                currentProjects.forEach((project, index) => {
+                    const size = minSize + (project.peopleCount / maxPeople) * (maxSize - minSize);
+                    
+                    // 根据项目阶段确定颜色
+                    let stageClass = 'stage-default';
+                    if (project.stage) {
+                        const stage = String(project.stage).trim();
+                        // 检查阶段是否直接匹配
+                        if (stageColorMap[stage]) {
+                            stageClass = stageColorMap[stage];
+                        } else {
+                            // 检查阶段是否包含关键词
+                            for (const key in stageColorMap) {
+                                if (stage.includes(key)) {
+                                    stageClass = stageColorMap[key];
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    
+                    const circle = document.createElement('div');
+                    circle.className = `circle ${stageClass}`;
+                    circle.style.width = `${size}px`;
+                    circle.style.height = `${size}px`;
+                    
+                    const nameElem = document.createElement('div');
+                    nameElem.className = 'font-bold text-center px-2';
+                    nameElem.style.fontSize = size > 150 ? '1rem' : '0.875rem';
+                    nameElem.textContent = project.name;
+                    
+                    const countElem = document.createElement('div');
+                    countElem.className = 'mt-1';
+                    countElem.textContent = `${project.peopleCount} 人`;
+                    
+                    if (project.stage) {
+                        const stageElem = document.createElement('div');
+                        stageElem.className = 'mt-1 text-xs opacity-90';
+                        stageElem.textContent = project.stage;
+                        circle.appendChild(stageElem);
+                    }
+                    
+                    circle.appendChild(nameElem);
+                    circle.appendChild(countElem);
+                    
+                    // 点击显示详情
+                    circle.addEventListener('click', function() {
+                        showProjectDetails(project);
+                    });
+                    
+                    circlesContainer.appendChild(circle);
+                });
+            }
+
+            // 生成项目列表
+            function generateProjectList() {
+                projectList.innerHTML = '';
+                
+                if (currentProjects.length === 0) {
+                    projectList.innerHTML = '<p class="text-gray-500 text-center py-8">暂无项目数据</p>';
+                    return;
+                }
+                
+                currentProjects.forEach((project, index) => {
+                    const projectItem = document.createElement('div');
+                    projectItem.className = 'bg-gray-50 rounded-lg p-4 hover:bg-gray-100 transition-colors cursor-pointer';
+                    
+                    // 根据项目阶段确定颜色
+                    let stageColor = '#8b5cf6';
+                    if (project.stage) {
+                        const stage = String(project.stage).trim();
+                        if (stage.includes('投标')) stageColor = '#ec4899';
+                        else if (stage.includes('深化')) stageColor = '#3b82f6';
+                        else if (stage.includes('概念')) stageColor = '#f97316';
+                        else if (stage.includes('完工')) stageColor = '#10b981';
+                        else if (stage.includes('丢标') || stage.includes('暂停')) stageColor = '#9ca3af';
+                    }
+                    
+                    projectItem.innerHTML = `
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center">
+                                <div class="w-4 h-4 rounded-full mr-3" style="background-color: ${stageColor}"></div>
+                                <div>
+                                    <h4 class="font-semibold text-gray-800">${project.name}</h4>
+                                    <p class="text-sm text-gray-600">${project.stage || '未知阶段'} • ${project.peopleCount} 人</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center space-x-2">
+                                <button class="edit-project-btn bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm transition duration-300" data-index="${index}">
+                                    编辑
+                                </button>
+                            </div>
+                        </div>
+                        ${project.peopleList && project.peopleList.length > 0 ? `
+                            <div class="mt-2 flex flex-wrap gap-1">
+                                ${project.peopleList.map(person => 
+                                    `<span class="inline-block bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs">${person.trim()}</span>`
+                                ).join('')}
+                            </div>
+                        ` : ''}
+                    `;
+                    
+                    // 添加编辑按钮事件
+                    const editBtn = projectItem.querySelector('.edit-project-btn');
+                    editBtn.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        openEditModal(index);
+                    });
+                    
+                    projectList.appendChild(projectItem);
+                });
+            }
+
+            // 打开编辑弹窗
+            function openEditModal(projectIndex = -1) {
+                editingProjectIndex = projectIndex;
+                
+                if (projectIndex === -1) {
+                    // 添加新项目
+                    editModalTitle.textContent = '添加项目';
+                    editProjectName.value = '';
+                    editProjectStage.value = '';
+                    editProjectPeople.value = '';
+                    deleteProjectBtn.style.display = 'none';
+                } else {
+                    // 编辑现有项目
+                    const project = currentProjects[projectIndex];
+                    editModalTitle.textContent = '编辑项目';
+                    editProjectName.value = project.name;
+                    editProjectStage.value = project.stage || '';
+                    editProjectPeople.value = project.peopleList ? project.peopleList.join(', ') : '';
+                    deleteProjectBtn.style.display = 'block';
+                }
+                
+                editProjectModal.classList.remove('hidden');
+            }
+
+            // 保存项目
+            function saveProject() {
+                const name = editProjectName.value.trim();
+                const stage = editProjectStage.value;
+                const peopleStr = editProjectPeople.value.trim();
+                
+                if (!name) {
+                    alert('请输入项目名称');
+                    return;
+                }
+                
+                const peopleList = peopleStr ? peopleStr.split(/[,，、;；\s]+/).filter(p => p.trim()) : [];
+                const peopleCount = peopleList.length || 1;
+                
+                const projectData = {
+                    name: name,
+                    peopleCount: peopleCount,
+                    peopleList: peopleList,
+                    stage: stage,
+                    originalData: {
+                        '项目名称': name,
+                        '项目阶段': stage,
+                        '参与人员': peopleStr,
+                        '人数': peopleCount
+                    }
+                };
+                
+                if (editingProjectIndex === -1) {
+                    // 添加新项目
+                    currentProjects.push(projectData);
+                } else {
+                    // 更新现有项目
+                    currentProjects[editingProjectIndex] = projectData;
+                }
+                
+                // 重新排序
+                currentProjects.sort((a, b) => b.peopleCount - a.peopleCount);
+                
+                // 更新统计信息
+                const totalPeopleCount = currentProjects.reduce((sum, project) => sum + project.peopleCount, 0);
+                totalProjects.innerHTML = `共 <span class="font-semibold">${currentProjects.length}</span> 个项目`;
+                totalPeople.innerHTML = `总参与人数: <span class="font-semibold">${totalPeopleCount}</span> 人`;
+                
+                // 更新所有可视化
+                updateAllVisualizations();
+                
+                // 关闭弹窗
+                editProjectModal.classList.add('hidden');
+            }
+
+            // 删除项目
+            function deleteProject() {
+                if (editingProjectIndex !== -1) {
+                    currentProjects.splice(editingProjectIndex, 1);
+                    
+                    // 更新统计信息
+                    const totalPeopleCount = currentProjects.reduce((sum, project) => sum + project.peopleCount, 0);
+                    totalProjects.innerHTML = `共 <span class="font-semibold">${currentProjects.length}</span> 个项目`;
+                    totalPeople.innerHTML = `总参与人数: <span class="font-semibold">${totalPeopleCount}</span> 人`;
+                    
+                    // 更新所有可视化
+                    updateAllVisualizations();
+                    
+                    // 关闭弹窗
+                    editProjectModal.classList.add('hidden');
+                }
+            }
+
+            // 导出Excel功能
+            function exportToExcel() {
+                if (currentProjects.length === 0) {
+                    alert('暂无数据可导出');
+                    return;
+                }
+
+                try {
+                    // 创建工作簿
+                    const wb = XLSX.utils.book_new();
+                    
+                    // 准备项目数据
+                    const projectData = currentProjects.map((project, index) => ({
+                        '序号': index + 1,
+                        '项目名称': project.name,
+                        '项目阶段': project.stage || '未知阶段',
+                        '参与人数': project.peopleCount,
+                        '参与人员': project.peopleList ? project.peopleList.join(', ') : '',
+                        '最后更新时间': new Date().toLocaleString('zh-CN')
+                    }));
+                    
+                    // 创建项目工作表
+                    const projectWs = XLSX.utils.json_to_sheet(projectData);
+                    
+                    // 设置列宽
+                    const projectColWidths = [
+                        { wch: 8 },   // 序号
+                        { wch: 25 },  // 项目名称
+                        { wch: 15 },  // 项目阶段
+                        { wch: 12 },  // 参与人数
+                        { wch: 40 },  // 参与人员
+                        { wch: 20 }   // 最后更新时间
+                    ];
+                    projectWs['!cols'] = projectColWidths;
+                    
+                    // 添加项目工作表到工作簿
+                    XLSX.utils.book_append_sheet(wb, projectWs, '项目统计');
+                    
+                    // 准备人员频率数据
+                    const personFrequency = {};
+                    currentProjects.forEach(project => {
+                        if (project.peopleList && project.peopleList.length > 0) {
+                            project.peopleList.forEach(person => {
+                                const personName = person.trim();
+                                if (personName) {
+                                    if (!personFrequency[personName]) {
+                                        personFrequency[personName] = {
+                                            count: 0,
+                                            projects: []
+                                        };
+                                    }
+                                    personFrequency[personName].count++;
+                                    personFrequency[personName].projects.push({
+                                        name: project.name,
+                                        stage: project.stage
+                                    });
+                                }
+                            });
+                        }
+                    });
+                    
+                    // 转换为数组并按频率排序
+                    const sortedPersons = Object.entries(personFrequency)
+                        .map(([name, data]) => ({
+                            name: name,
+                            count: data.count,
+                            projects: data.projects
+                        }))
+                        .sort((a, b) => b.count - a.count);
+                    
+                    // 准备人员频率数据
+                    const frequencyData = sortedPersons.map((person, index) => ({
+                        '排名': index + 1,
+                        '姓名': person.name,
+                        '参与项目数': person.count,
+                        '参与项目': person.projects.map(p => `${p.name}(${p.stage || '未知'})`).join('; '),
+                        '参与率': `${((person.count / currentProjects.length) * 100).toFixed(1)}%`
+                    }));
+                    
+                    // 创建人员频率工作表
+                    const frequencyWs = XLSX.utils.json_to_sheet(frequencyData);
+                    
+                    // 设置列宽
+                    const frequencyColWidths = [
+                        { wch: 8 },   // 排名
+                        { wch: 15 },  // 姓名
+                        { wch: 15 },  // 参与项目数
+                        { wch: 50 },  // 参与项目
+                        { wch: 12 }   // 参与率
+                    ];
+                    frequencyWs['!cols'] = frequencyColWidths;
+                    
+                    // 添加人员频率工作表到工作簿
+                    XLSX.utils.book_append_sheet(wb, frequencyWs, '人员参与频率');
+                    
+                    // 创建统计汇总数据
+                    const summaryData = [
+                        { '统计项目': '项目总数', '数值': currentProjects.length, '单位': '个' },
+                        { '统计项目': '总参与人数', '数值': currentProjects.reduce((sum, p) => sum + p.peopleCount, 0), '单位': '人' },
+                        { '统计项目': '平均每项目人数', '数值': (currentProjects.reduce((sum, p) => sum + p.peopleCount, 0) / currentProjects.length).toFixed(1), '单位': '人' },
+                        { '统计项目': '独立参与人员数', '数值': Object.keys(personFrequency).length, '单位': '人' },
+                        { '统计项目': '导出时间', '数值': new Date().toLocaleString('zh-CN'), '单位': '' }
+                    ];
+                    
+                    // 按阶段统计
+                    const stageStats = {};
+                    currentProjects.forEach(project => {
+                        const stage = project.stage || '未知阶段';
+                        if (!stageStats[stage]) {
+                            stageStats[stage] = { count: 0, people: 0 };
+                        }
+                        stageStats[stage].count++;
+                        stageStats[stage].people += project.peopleCount;
+                    });
+                    
+                    // 添加阶段统计到汇总数据
+                    Object.entries(stageStats).forEach(([stage, stats]) => {
+                        summaryData.push({
+                            '统计项目': `${stage}项目数`,
+                            '数值': stats.count,
+                            '单位': '个'
+                        });
+                        summaryData.push({
+                            '统计项目': `${stage}人数`,
+                            '数值': stats.people,
+                            '单位': '人'
+                        });
+                    });
+                    
+                    // 创建统计汇总工作表
+                    const summaryWs = XLSX.utils.json_to_sheet(summaryData);
+                    
+                    // 设置列宽
+                    const summaryColWidths = [
+                        { wch: 20 },  // 统计项目
+                        { wch: 15 },  // 数值
+                        { wch: 8 }    // 单位
+                    ];
+                    summaryWs['!cols'] = summaryColWidths;
+                    
+                    // 添加统计汇总工作表到工作簿
+                    XLSX.utils.book_append_sheet(wb, summaryWs, '统计汇总');
+                    
+                    // 生成文件名（包含当前日期时间）
+                    const now = new Date();
+                    const dateStr = now.getFullYear() + 
+                        String(now.getMonth() + 1).padStart(2, '0') + 
+                        String(now.getDate()).padStart(2, '0') + '_' +
+                        String(now.getHours()).padStart(2, '0') + 
+                        String(now.getMinutes()).padStart(2, '0');
+                    const filename = `资源分配统计_${dateStr}.xlsx`;
+                    
+                    // 导出文件
+                    XLSX.writeFile(wb, filename);
+                    
+                    // 显示成功消息
+                    alert(`Excel文件已成功导出！\n文件名: ${filename}\n\n包含以下工作表：\n• 项目统计 - 详细项目信息\n• 人员参与频率 - 人员参与分析\n• 统计汇总 - 整体数据概览`);
+                    
+                } catch (error) {
+                    console.error('导出Excel失败:', error);
+                    alert('导出Excel文件失败，请稍后重试。');
+                }
+            }
+
+            // 显示项目详情
+            function showProjectDetails(project) {
+                modalTitle.textContent = project.name;
+                
+                let content = `<p class="font-semibold mb-2">参与人数: ${project.peopleCount} 人</p>`;
+                
+                if (project.stage) {
+                    content += `<p class="font-semibold mb-2">项目阶段: ${project.stage}</p>`;
+                }
+                
+                if (project.peopleList && project.peopleList.length > 0) {
+                    content += `<p class="font-semibold mb-1">参与人员:</p>
+                    <ul class="list-disc pl-5 mb-4">
+                        ${project.peopleList.map(person => `<li>${person.trim()}</li>`).join('')}
+                    </ul>`;
+                }
+                
+                content += '<p class="font-semibold mb-1">原始数据:</p><div class="bg-gray-50 p-3 rounded-lg overflow-auto max-h-60">';
+                
+                for (const key in project.originalData) {
+                    content += `<div class="mb-1"><span class="font-medium">${key}:</span> ${project.originalData[key]}</div>`;
+                }
+                
+                content += '</div>';
+                
+                modalContent.innerHTML = content;
+                projectModal.classList.remove('hidden');
+            }
+        });
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9682fcd734e67ab0',t:'MTc1NDAyNjY4OS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
